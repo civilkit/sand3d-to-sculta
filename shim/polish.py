@@ -99,7 +99,7 @@ def polish(script):
         mv = _args(ops[mv_i], 'move') if len(ops) > mv_i else None
         if mv and len(mv) == 3: key = (stem(n), ops[0], tuple(ops[mv_i + 1:]), bool(rt), round(mv[2], 6), round(rt[2], 4) if rt and False else 0)
         if key: groups.setdefault(key, []).append(idx)
-    drop = set()
+    drop = set(); pat_names = set()
     for key, idxs in groups.items():
         if len(idxs) < 3: continue
         items = []
@@ -122,9 +122,13 @@ def polish(script):
             p0 = pts[0]
             steps = [tuple(pts[k + 1][a] - pts[k][a] for a in range(3)) for k in range(n - 1)]
             if all(max(abs(steps[k][a] - steps[0][a]) for a in range(3)) < 1e-6 for k in range(n - 1)) and max(abs(v) for v in steps[0]) > 1e-9:
-                pat = [base, f'move({",".join(_fmt(v) for v in p0)})', f'array({n}, ({",".join(_fmt(v) for v in steps[0])}))'] + tail
+                pat = [base, f'move({",".join(_fmt(v) for v in p0)})', f'array({n}, ({",".join(_fmt(v) for v in steps[0])}), union=false)'] + tail
         if pat:
-            first = idxs[0]; defs[first] = [key[0], pat]; drop.update(idxs[1:])
+            first = idxs[0]; drop.update(idxs[1:])
+            taken = {d[0] for k, d in enumerate(defs) if k not in drop and k != first} | pat_names
+            nm, k2 = key[0], 2
+            while nm in taken: nm = f'{key[0]}_{k2}'; k2 += 1
+            pat_names.add(nm); defs[first] = [nm, pat]
     defs = [d for k, d in enumerate(defs) if k not in drop]
     # 5: names for temporaries used several times
     names = {}
