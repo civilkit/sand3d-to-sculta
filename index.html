@@ -117,12 +117,12 @@ $('ck').onclick=()=>{
   handoff={stop};send();};
 $('run').onclick=run;runFn=run;
 // list
-const idx=await (await fetch('programs/index.json')).json();let selEl=null;
+const idx=await (await fetch('programs/index.json',{cache:'no-cache'})).json();let selEl=null;
 function draw(f){const items=$('items');items.innerHTML='';let g='';idx.filter(p=>p.n.toLowerCase().includes(f)).forEach(p=>{
   if(p.g!==g){g=p.g;const h=document.createElement('div');h.className='g';h.textContent=g;items.appendChild(h)}
   const d=document.createElement('div');d.textContent=p.n;d.onclick=()=>open(p,d);d.dataset.f=p.f;items.appendChild(d)})}
 async function open(p,el){if(selEl)selEl.classList.remove('sel');selEl=el;el.classList.add('sel');location.hash=p.f;
-  $('name').textContent=p.f;srcEl.value=await (await fetch('programs/'+p.f)).text();run(true)}
+  $('name').textContent=p.f;srcEl.value=await (await fetch('programs/'+p.f,{cache:'no-cache'})).text();run(true)}
 $('q').oninput=e=>draw(e.target.value.toLowerCase());draw('');
 addEventListener('keydown',e=>{if(document.activeElement.closest('.cm-editor')||document.activeElement.tagName==='INPUT')return;
   if(e.key==='ArrowDown'||e.key==='ArrowUp'){const l=[...$('items').querySelectorAll('div:not(.g)')],i=l.indexOf(selEl)+(e.key==='ArrowDown'?1:-1);if(l[i]){l[i].click();l[i].scrollIntoView({block:'nearest'});e.preventDefault()}}});
