@@ -1,5 +1,7 @@
 # Sand3D to Sculta
 
+Live page: https://civilkit.github.io/sand3d-to-sculta/
+
 A static web page that runs a [Sand3D](https://github.com/Sandflow-ai/sand3d) Python program in your browser, turns it into [Sculta](https://github.com/wrong-nebula/sculta) modelling text, and shows the mesh. You scroll through the programs, edit the Python (or the Sculta text) and press Run. When you want an exact, editable solid with feature history, one button opens the same program in [CivilKit CAD](https://civilkit.io/cad/).
 
 ```
@@ -19,6 +21,17 @@ Nothing is pre-rendered and nothing runs on a server. The first visit downloads 
 ## Limits, said plainly
 
 The preview is a fast mesh, not a solid. The shim covers about half of the Sand3D language (no joints, no face-based features such as pockets and holes on faces, no organic operations). A program it cannot translate is not listed here. Open it in CivilKit CAD, whose importer covers more and builds exact solids.
+
+## Programs the shim cannot translate yet
+
+These are listed on the page, but the shim does not yet support what they use. Opening one shows the Python error and the page keeps working (the same programs build in CivilKit CAD):
+
+- `organic_amathyst.py`, `organic_bridge.py`, `organic_treehouse.py`, `organic_treehouse_real.py`, `organic_waterfountain.py`: need `s3d.facets`.
+- `organic_mouse.py`: needs `s3d.split`.
+- `organic_plantstand.py`: needs `s3d.displace`.
+- `organic_windmill.py`: needs `Frame.turn`.
+- `tufted_chair.py`: needs the profile `.loops` property (from `s3d.superellipse`).
+- `mountain_bike_29er_hardtail.py`: needs extrude on a frame that is not axis-aligned.
 
 ## Run it locally
 
