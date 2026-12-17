@@ -55,9 +55,9 @@ function show(glb){return new Promise((ok,no)=>loader.parse(glb.buffer.slice(glb
   cam.near=s/1000;cam.far=s*100;cam.updateProjectionMatrix();cam.position.copy(c).add(new THREE.Vector3(s*.65,s*.55,s*.8).multiplyScalar(1.6));ctl.target.copy(c);ctl.update();ok()},no))}
 // Python runs in a worker (worker.js): a big program never freezes the page
 const worker=new Worker('worker.js',{type:'module'});let jid=0,busy=false;const pending=new Map(),queue=[];let readyRes;const ready=new Promise(r=>readyRes=r);
-function pump(){if(busy||!queue.length)return;const j=queue.shift();busy=true;worker.postMessage({id:j.id,src:j.src,script:j.script})}
-worker.onmessage=e=>{const d=e.data;if(d.ready){readyRes();return}const p=pending.get(d.id);pending.delete(d.id);busy=false;d.error?p.rej(new Error(d.error)):p.res(d);pump()};
-const build=(src,prio=true,script)=>new Promise((res,rej)=>{const j={id:++jid,src,script};pending.set(j.id,{res,rej});prio?queue.unshift(j):queue.push(j);pump()});
+function pump(){if(busy||!queue.length)return;const j=queue.shift();busy=true;const p=pending.get(j.id);if(p)p.started=performance.now();worker.postMessage({id:j.id,src:j.src,script:j.script})}
+worker.onmessage=e=>{const d=e.data;if(d.ready){readyRes();return}const p=pending.get(d.id);pending.delete(d.id);busy=false;d.wait=(p.started||p.queued)-p.queued;d.error?p.rej(new Error(d.error)):p.res(d);pump()};
+const build=(src,prio=true,script)=>new Promise((res,rej)=>{const j={id:++jid,src,script};pending.set(j.id,{res,rej,queued:performance.now()});prio?queue.unshift(j):queue.push(j);pump()});
 await ready;
 step('Loading the CAD engine…','Step 2 of 3');
 step('Building the first model…','Step 3 of 3');$('load').textContent=`first load ${(( performance.now()-t0)/1000).toFixed(1)} s`;stat.textContent='ready';
@@ -65,7 +65,7 @@ step('Building the first model…','Step 3 of 3');$('load').textContent=`first l
 const cache=new Map();
 async function compute(src,prio=true){
   if(cache.has(src))return {...cache.get(src),cached:true};
-  const d=await build(src,prio);const r={glb:d.glb,script:d.script,t1:d.t1,t2:d.t2,approx:d.approx};cache.set(src,r);return r;
+  const d=await build(src,prio);const r={glb:d.glb,script:d.script,t1:d.t1,t2:d.t2,wait:d.wait,approx:d.approx};cache.set(src,r);return r;
 }
 let seq=0,wTimer=0,wInt=0;
 function startWork(label){const t0=performance.now();clearTimeout(wTimer);clearInterval(wInt);wTimer=setTimeout(()=>{$('work').style.display='flex';const tick=()=>{$('wt').textContent=`${label} ${((performance.now()-t0)/1000).toFixed(1)} s`};tick();wInt=setInterval(tick,100)},150)}
@@ -85,7 +85,7 @@ async function run(fromList){
   try{r=await compute(src)}catch(x){stopWork();e.textContent=String(x.message||x).split('\n').slice(-6).join('\n');stat.textContent='failed';$('boot').classList.add('done');return}
   stopWork();
   if(my!==seq)return;const d=performance.now();await show(r.glb);lastGlb=r.glb;setSc(r.script);$('boot').classList.add('done');
-  stat.textContent=r.cached?`from cache (built earlier: ${r.t1.toFixed(0)} + ${r.t2.toFixed(0)} ms) · shown in ${(performance.now()-a).toFixed(0)} ms${r.approx}`:`python→sculta ${r.t1.toFixed(0)} ms · sculta→mesh ${r.t2.toFixed(0)} ms · draw ${(performance.now()-d).toFixed(0)} ms · total ${(performance.now()-a).toFixed(0)} ms${r.approx}`;
+  stat.textContent=r.cached?`from cache (built earlier: ${r.t1.toFixed(0)} + ${r.t2.toFixed(0)} ms) · shown in ${(performance.now()-a).toFixed(0)} ms${r.approx}`:`${r.wait>50?`waited for a background build ${r.wait.toFixed(0)} ms · `:''}python→sculta ${r.t1.toFixed(0)} ms · sculta→mesh ${r.t2.toFixed(0)} ms · draw ${(performance.now()-d).toFixed(0)} ms · total ${(performance.now()-a).toFixed(0)} ms${r.approx}`;
   prefetch(my);
 }
 async function prefetch(my){
