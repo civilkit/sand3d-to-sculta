@@ -19,7 +19,6 @@ import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
-import {exportMesh} from 'https://unpkg.com/sculta-3d@0.4.7/lib/edge.mjs';
 import {EditorView,basicSetup} from 'https://esm.sh/codemirror@6.0.1';
 import {keymap} from 'https://esm.sh/@codemirror/view@6';
 import {python} from 'https://esm.sh/@codemirror/lang-python@6';
@@ -41,7 +40,7 @@ const tab=w=>{$('tp').classList.toggle('on',w==='p');$('ts').classList.toggle('o
 $('tp').onclick=()=>tab('p');$('ts').onclick=()=>tab('s');
 let lastGlb=null;
 const srcEl={get value(){return ed.state.doc.toString()},set value(v){ed.dispatch({changes:{from:0,to:ed.state.doc.length,insert:v}})}};
-const t0=performance.now(); let wasm; const step=(a,b)=>{$('bt').textContent=a;if(b!==undefined)$('bs').textContent=b};step('Starting Python…','Step 1 of 3');
+const t0=performance.now();  const step=(a,b)=>{$('bt').textContent=a;if(b!==undefined)$('bs').textContent=b};step('Starting Python…','Step 1 of 3');
 // three view
 const view=$('view'), r=new THREE.WebGLRenderer({antialias:true});r.setPixelRatio(devicePixelRatio);view.appendChild(r.domElement);
 const scene=new THREE.Scene();scene.background=new THREE.Color(0x24272c);
@@ -55,38 +54,30 @@ function show(glb){return new Promise((ok,no)=>loader.parse(glb.buffer.slice(glb
   const b=new THREE.Box3().setFromObject(cur),c=b.getCenter(new THREE.Vector3()),s=b.getSize(new THREE.Vector3()).length()||1;
   cam.near=s/1000;cam.far=s*100;cam.updateProjectionMatrix();cam.position.copy(c).add(new THREE.Vector3(s*.65,s*.55,s*.8).multiplyScalar(1.6));ctl.target.copy(c);ctl.update();ok()},no))}
 // Python runs in a worker (worker.js): a big program never freezes the page
-const worker=new Worker('worker.js');let jid=0,busy=false;const pending=new Map(),queue=[];let readyRes;const ready=new Promise(r=>readyRes=r);
-function pump(){if(busy||!queue.length)return;const j=queue.shift();busy=true;worker.postMessage({id:j.id,src:j.src})}
-worker.onmessage=e=>{const d=e.data;if(d.ready){readyRes();return}const p=pending.get(d.id);pending.delete(d.id);busy=false;d.error?p.rej(new Error(d.error)):p.res(d.script);pump()};
-const build=(src,prio=true)=>new Promise((res,rej)=>{const j={id:++jid,src};pending.set(j.id,{res,rej});prio?queue.unshift(j):queue.push(j);pump()});
+const worker=new Worker('worker.js',{type:'module'});let jid=0,busy=false;const pending=new Map(),queue=[];let readyRes;const ready=new Promise(r=>readyRes=r);
+function pump(){if(busy||!queue.length)return;const j=queue.shift();busy=true;worker.postMessage({id:j.id,src:j.src,script:j.script})}
+worker.onmessage=e=>{const d=e.data;if(d.ready){readyRes();return}const p=pending.get(d.id);pending.delete(d.id);busy=false;d.error?p.rej(new Error(d.error)):p.res(d);pump()};
+const build=(src,prio=true,script)=>new Promise((res,rej)=>{const j={id:++jid,src,script};pending.set(j.id,{res,rej});prio?queue.unshift(j):queue.push(j);pump()});
 await ready;
 step('Loading the CAD engine…','Step 2 of 3');
-wasm=await WebAssembly.compile(await (await fetch('https://unpkg.com/sculta-3d@0.4.7/wasm/sculta.wasm')).arrayBuffer());
 step('Building the first model…','Step 3 of 3');$('load').textContent=`first load ${(( performance.now()-t0)/1000).toFixed(1)} s`;stat.textContent='ready';
 // run
 const cache=new Map();
 async function compute(src,prio=true){
   if(cache.has(src))return {...cache.get(src),cached:true};
-  let a=performance.now(),script;
-  script=await build(src,prio);const t1=performance.now()-a;a=performance.now();let glb,approx='';
-  try{glb=await exportMesh(script,'glb',{wasm,scene:true,unit:'mm',strict:true})}
-  catch(x){glb=await exportMesh(script,'glb',{wasm,scene:true,unit:'mm',strict:false});approx=' (approximate booleans)'}
-  const r={glb,script,t1,t2:performance.now()-a,approx};cache.set(src,r);return r;
+  const d=await build(src,prio);const r={glb:d.glb,script:d.script,t1:d.t1,t2:d.t2,approx:d.approx};cache.set(src,r);return r;
 }
 let seq=0,wTimer=0,wInt=0;
 function startWork(label){const t0=performance.now();clearTimeout(wTimer);clearInterval(wInt);wTimer=setTimeout(()=>{$('work').style.display='flex';const tick=()=>{$('wt').textContent=`${label} ${((performance.now()-t0)/1000).toFixed(1)} s`};tick();wInt=setInterval(tick,100)},150)}
 function stopWork(){clearTimeout(wTimer);clearInterval(wInt);$('work').style.display='none'}
 const onSculta=()=>$('ts').classList.contains('on');
 async function computeSculta(script){
-  let glb,approx='';const a=performance.now();
-  try{glb=await exportMesh(script,'glb',{wasm,scene:true,unit:'mm',strict:true})}
-  catch(x){glb=await exportMesh(script,'glb',{wasm,scene:true,unit:'mm',strict:false});approx=' (approximate booleans)'}
-  return {glb,script,t1:0,t2:performance.now()-a,approx};
+  const d=await build('',true,script);return {glb:d.glb,script,t1:0,t2:d.t2,approx:d.approx};
 }
-async function run(){
-  if(onSculta()){const my=++seq,e=$('err');e.textContent='';const a=performance.now();
-    try{const r=await computeSculta(sc.state.doc.toString());if(my!==seq)return;await show(r.glb);lastGlb=r.glb;stat.textContent=`Sculta text → mesh ${r.t2.toFixed(0)} ms (Python not re-run)${r.approx}`}
-    catch(x){e.textContent=String(x.message||x).slice(0,600);stat.textContent='Sculta rejected the script'}
+async function run(fromList){
+  if(onSculta()&&fromList!==true){const my=++seq,e=$('err');e.textContent='';const a=performance.now();
+    startWork('Building…');try{const r=await computeSculta(sc.state.doc.toString());stopWork();if(my!==seq)return;await show(r.glb);lastGlb=r.glb;stat.textContent=`Sculta text → mesh ${r.t2.toFixed(0)} ms (Python not re-run)${r.approx}`}
+    catch(x){stopWork();e.textContent=String(x.message||x).slice(0,600);stat.textContent='Sculta rejected the script'}
     return}
   const my=++seq,src=srcEl.value,e=$('err');e.textContent='';
   const a=performance.now();let r;
@@ -116,7 +107,7 @@ function draw(f){const items=$('items');items.innerHTML='';let g='';idx.filter(p
   if(p.g!==g){g=p.g;const h=document.createElement('div');h.className='g';h.textContent=g;items.appendChild(h)}
   const d=document.createElement('div');d.textContent=p.n;d.onclick=()=>open(p,d);d.dataset.f=p.f;items.appendChild(d)})}
 async function open(p,el){if(selEl)selEl.classList.remove('sel');selEl=el;el.classList.add('sel');location.hash=p.f;
-  $('name').textContent=p.f;srcEl.value=await (await fetch('programs/'+p.f)).text();run()}
+  $('name').textContent=p.f;srcEl.value=await (await fetch('programs/'+p.f)).text();run(true)}
 $('q').oninput=e=>draw(e.target.value.toLowerCase());draw('');
 addEventListener('keydown',e=>{if(document.activeElement.closest('.cm-editor')||document.activeElement.tagName==='INPUT')return;
   if(e.key==='ArrowDown'||e.key==='ArrowUp'){const l=[...$('items').querySelectorAll('div:not(.g)')],i=l.indexOf(selEl)+(e.key==='ArrowDown'?1:-1);if(l[i]){l[i].click();l[i].scrollIntoView({block:'nearest'});e.preventDefault()}}});
