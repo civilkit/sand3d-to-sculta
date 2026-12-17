@@ -65,17 +65,20 @@ def polish(script):
                 continue
             ops.append(op)
         d[1] = ops
-    # 2: fold temporaries that are used once
-    def uses(tok): return sum(len(re.findall(r'(?<![\w])' + re.escape(tok) + r'(?![\w])', ' | '.join(e))) for _, e in defs)
-    changed = True
-    while changed:
-        changed = False
-        for i, (n, ops) in enumerate(defs):
-            if not n.startswith('_v') or uses(n) != 1: continue
-            for j, (n2, ops2) in enumerate(defs):
-                if j != i and ops2 and ops2[0] == n:
-                    defs[j][1] = ops + ops2[1:]; del defs[i]; changed = True; break
-            if changed: break
+    # 2: fold temporaries that are used once (into the line that starts with them); the use counts do
+    # not change as lines fold, so one pass over the lines does it
+    count = {}
+    for _, e in defs:
+        for tok in re.findall(r'(?<![\w])_v\d+(?![\w])', ' | '.join(e)): count[tok] = count.get(tok, 0) + 1
+    index = {n: i for i, (n, _) in enumerate(defs)}
+    dead = set()
+    for j in range(len(defs)):
+        if j in dead: continue
+        while defs[j][1] and defs[j][1][0] in index and defs[j][1][0].startswith('_v') and count.get(defs[j][1][0]) == 1 \
+                and index[defs[j][1][0]] not in dead and index[defs[j][1][0]] != j:
+            i = index[defs[j][1][0]]
+            defs[j][1] = defs[i][1] + defs[j][1][1:]; dead.add(i)
+    defs = [d for k, d in enumerate(defs) if k not in dead]
     # 3 again: moves that became neighbours after folding
     for d in defs:
         ops = []
@@ -147,12 +150,20 @@ def polish(script):
     temps = [d for d in defs if d[0].startswith('_v')]
     for n, ops in defs:
         if n.startswith('_v'): continue
-    ordered = []
+    ordered, done = [], set()
+    tmap = {t[0]: t for t in temps}
     def emit(d):
-        for tok in re.findall(r'(?<![\w])_v\d+(?![\w])', ' | '.join(d[1])):
-            for t in temps:
-                if t[0] == tok and t not in ordered: emit(t)
-        if d not in ordered: ordered.append(d)
+        stack = [(d, iter(re.findall(r'(?<![\w])_v\d+(?![\w])', ' | '.join(d[1]))))]
+        while stack:
+            cur, it = stack[-1]
+            for tok in it:
+                t = tmap.get(tok)
+                if t is not None and id(t) not in done and all(t is not c for c, _ in stack):
+                    stack.append((t, iter(re.findall(r'(?<![\w])_v\d+(?![\w])', ' | '.join(t[1])))))
+                    break
+            else:
+                stack.pop()
+                if id(cur) not in done: done.add(id(cur)); ordered.append(cur)
     for d in defs: emit(d)
     for n, ops in ordered:
         out.append(_nums(sub(f'{ren.get(n, n)} = ' + ' | '.join(ops))))

@@ -2,7 +2,7 @@
 import { loadPyodide } from 'https://cdn.jsdelivr.net/pyodide/v0.26.4/full/pyodide.mjs';
 import { exportMesh } from 'https://unpkg.com/sculta-3d@0.4.7/lib/edge.mjs';
 
-let build = null, wasm = null;
+let build = null, wasm = null, pyodide = null;
 (async () => {
   const [py, w] = await Promise.all([
     loadPyodide({ indexURL: 'https://cdn.jsdelivr.net/pyodide/v0.26.4/full/' }),
@@ -10,20 +10,13 @@ let build = null, wasm = null;
   ]);
   wasm = w;
   py.FS.mkdirTree('/shim');
-  for (const f of ['sand3d', 'polish']) py.FS.writeFile(`/shim/${f}.py`, await (await fetch(`shim/${f}.py`)).text());
+  for (const f of ['sand3d', 'polish', 'runner']) py.FS.writeFile(`/shim/${f}.py`, await (await fetch(`shim/${f}.py`)).text());
   py.runPython(`
-import sys,ast
+import sys
 sys.path.insert(0,'/shim')
-def build(src):
-    sys.modules.pop('sand3d',None)
-    import sand3d
-    ns={'__name__':'prog'}
-    exec(compile(src,'program.py','exec'),ns)
-    tree=ast.parse(src)
-    entry=next((n.name for n in tree.body if isinstance(n,ast.FunctionDef) and not n.args.args),None)
-    if not entry: raise RuntimeError('no function without arguments to build')
-    return sand3d.export_script(ns[entry]())
+from runner import build
 `);
+  pyodide = py;
   build = py.globals.get('build');
   postMessage({ ready: true });
 })();
@@ -38,7 +31,10 @@ onmessage = async (e) => {
   const { id, src, script: given } = e.data;
   try {
     let a = performance.now(), script = given;
-    if (script === undefined) script = build(src);
+    if (script === undefined) {
+      await pyodide.loadPackagesFromImports(src);   // numpy and the like, when a program imports them
+      script = build(src);
+    }
     const t1 = performance.now() - a; a = performance.now();
     const m = await mesh(script);
     postMessage({ id, script, glb: m.glb, approx: m.approx, t1, t2: performance.now() - a });
