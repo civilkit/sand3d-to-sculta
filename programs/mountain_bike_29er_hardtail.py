@@ -2,7 +2,7 @@ import math
 import sand3d as s3d
 
 # ==============================================================================
-# GIANT TALON-INSPIRED 29er HARDTAIL XC/TRAIL MTB — HIGH-DETAIL MILESTONE 02
+# 29er HARDTAIL XC/TRAIL MTB — HIGH-DETAIL MILESTONE 02
 # ==============================================================================
 # Coordinate system:
 #   +Y = Forward (Rear Axle Y = 0.0, Front Axle Y = 1152.0)
@@ -10,11 +10,11 @@ import sand3d as s3d
 #   +X = Right / Drive Side (1x12 cassette, chainring, derailleur on +X;
 #                            180/160 mm slotted disc brakes on -X)
 
-FRAME_COLOR = "#7f98a8"   # Giant Glacier Slate Blue
-TIRE_TAN = "#ad7b4d"      # Maxxis tan-wall sidewall
+FRAME_COLOR = "#7f98a8"   # slate blue
+TIRE_TAN = "#ad7b4d"      # tan-wall sidewall
 TIRE_BLK = "#181a1e"      # Knobby tread carcass
 DARK_ANO = "#1a1d22"      # Matte-black anodized components
-PEDAL_RED = "#d63638"     # Syncros anodized crimson-red platform pedals
+PEDAL_RED = "#d63638"     # anodized crimson-red platform pedals
 
 WHEEL_R = 368.0           # 29x2.25" tire outer radius (OD = 736 mm)
 R_AXLE_Y = 0.0
@@ -218,7 +218,7 @@ def _sample_closed_chain_pins(bb_origin, rear_origin, r_cr=66.5, r_cog=49.0, pit
 
 
 def make_roller_chain(tag, bb_origin, rear_origin, x_chain=52.0, r_cr=66.5, r_cog=49.0):
-    """True 12.7 mm (1/2\") pitch KMC-style bicycle roller chain: alternating figure-8 inner/outer side plates, cylindrical steel rollers & rivet pins!"""
+    """True 12.7 mm (1/2\") pitch bicycle roller chain: alternating figure-8 inner/outer side plates, cylindrical steel rollers & rivet pins!"""
     pins = _sample_closed_chain_pins(bb_origin, rear_origin, r_cr, r_cog, 12.7)
     n = len(pins)
     p_out = _fig8_plate(12.7, 4.0, 2.65)
@@ -245,7 +245,7 @@ def make_roller_chain(tag, bb_origin, rear_origin, x_chain=52.0, r_cr=66.5, r_co
 
 
 def make_mtb_wheel_29(tag, hub_w=110.0, is_rear=False, rotor_od=180.0):
-    """High-detail 29x2.25\" Tan-Wall MTB Wheel: revolved aero V-rim, revolved ballooned tan-wall casing, curved black tread cap & 44 staggered Maxxis center + angled shoulder knobs!"""
+    """High-detail 29x2.25\" Tan-Wall MTB Wheel: revolved aero V-rim, revolved ballooned tan-wall casing, curved black tread cap & 44 staggered center + angled shoulder knobs!"""
     f = s3d.Frame((0.0, 0.0, 0.0), (1, 0, 0))
     # 1. Revolved double-wall aero V-section 29er alloy rim (r = 295..316, width +/-15 mm)
     rim_prof = s3d.poly([(295.0, -7.5), (305.0, -14.5), (316.5, -15.5), (316.5, 15.5), (305.0, 14.5), (295.0, 7.5)])
@@ -264,7 +264,7 @@ def make_mtb_wheel_29(tag, hub_w=110.0, is_rear=False, rotor_od=180.0):
         s3d.material(s3d.at(s3d.revolve(f"{tag}_tan", tan_prof), on=f), "rubber", color=TIRE_TAN),
         s3d.material(s3d.at(s3d.revolve(f"{tag}_trd", trd_prof), on=f), "rubber", color=TIRE_BLK),
     ]
-    # 4. 44 Staggered Maxxis Rekon Race tread clusters: alternating center ramping pairs + canted cornering shoulder knobs!
+    # 4. 44 Staggered tread clusters: alternating center ramping pairs + canted cornering shoulder knobs!
     for i in range(44):
         a = 2.0 * math.pi * i / 44.0
         ca, sa = math.cos(a), math.sin(a)
@@ -310,7 +310,7 @@ def make_mtb_wheel_29(tag, hub_w=110.0, is_rear=False, rotor_od=180.0):
 
 
 def make_hydraulic_brake_lever(tag, origin, side=1.0):
-    """High-detail Shimano/Tianeraus hydraulic MTB brake lever with all edges smoothly rounded/filleted."""
+    """High-detail hydraulic MTB brake lever with all edges smoothly rounded/filleted."""
     ox, oy, oz = origin
     s = side
     clmp = s3d.at(s3d.tube(f"{tag}_clmp", 33.0, 22.0, 18.0), on=s3d.Frame((ox - 9.0, oy, oz), (1, 0, 0)))
@@ -351,7 +351,7 @@ def make_hydraulic_brake_lever(tag, origin, side=1.0):
     return parts
 
 
-def make_syncros_pedal(tag, origin=(0.0, 0.0, 0.0), side=1.0, body_col=PEDAL_RED):
+def make_platform_pedal(tag, origin=(0.0, 0.0, 0.0), side=1.0, body_col=PEDAL_RED):
     ox, oy, oz = origin
     cx = ox + side * 67.0
     outer_p = s3d.poly([(-50, -34), (-32, -52), (32, -52), (50, -34), (50, 34), (32, 52), (-32, 52), (-50, 34)])
@@ -575,8 +575,8 @@ def build_spinning_crankset():
     parts.extend(make_chainring_32t("crk_cr", 55.0, 0.0, 0.0, 68.0))
     parts.extend(make_forged_crank_arm("crk_ar", bb_w / 2.0 + 21.0, 0.0, 0.0, side=1.0, dy_dir=1.0, crank_len=175.0))
     parts.extend(make_forged_crank_arm("crk_al", -bb_w / 2.0 - 21.0, 0.0, 0.0, side=-1.0, dy_dir=-1.0, crank_len=175.0))
-    parts.extend(make_syncros_pedal("crk_pr", (bb_w / 2.0 + 37.0, 175.0, 0.0), side=1.0))
-    parts.extend(make_syncros_pedal("crk_pl", (-bb_w / 2.0 - 37.0, -175.0, 0.0), side=-1.0))
+    parts.extend(make_platform_pedal("crk_pr", (bb_w / 2.0 + 37.0, 175.0, 0.0), side=1.0))
+    parts.extend(make_platform_pedal("crk_pl", (-bb_w / 2.0 - 37.0, -175.0, 0.0), side=-1.0))
     return s3d.group("crankset_1x12", *parts)
 
 
