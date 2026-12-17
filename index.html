@@ -94,12 +94,27 @@ async function prefetch(my){
     await new Promise(r=>setTimeout(r,30)); if(my!==seq)return;
     try{await compute(await (await fetch('programs/'+el.dataset.f)).text(),false)}catch(x){} }
 }
-$('ck').onclick=()=>{const app=new URLSearchParams(location.search).get('app')||'https://civilkit.io/cad/';const origin=new URL(app).origin;
-  const w=window.open(app,'civilkit');if(!w){stat.textContent='the browser blocked the new tab: allow pop-ups for this page';return}
-  const msg={type:'civilkit-open-py',name:$('name').textContent,source:srcEl.value};let acked=false,n=0;
-  const on=e=>{if(e.source!==w||e.origin!==origin)return;if(e.data?.type==='civilkit-ack'){acked=true;stat.textContent='sent to CivilKit: confirm in the CivilKit tab to open it'}if(e.data?.type==='civilkit-ready')send()};
-  const send=()=>{try{w.postMessage(msg,origin)}catch(x){}};addEventListener('message',on);
-  const iv=setInterval(()=>{if(acked||++n>40){clearInterval(iv);removeEventListener('message',on);if(!acked)stat.textContent='CivilKit did not answer: is it running at '+origin+'?'}else send()},500);};
+let handoff=null;
+$('ck').onclick=()=>{
+  const app=new URLSearchParams(location.search).get('app')||'https://civilkit.io/cad/';const origin=new URL(app).origin;
+  if(handoff)handoff.stop();
+  // a new tab every time (never a named one that may already exist with another opener); keep the reference
+  const w=window.open(app,'_blank');
+  if(!w){stat.textContent='The browser blocked the new tab. Allow pop-ups for this page and press the button again.';return}
+  const msg={type:'civilkit-open-py',name:$('name').textContent,source:srcEl.value};
+  const t0=performance.now();let acked=false,ready=false;const secs=()=>Math.round((performance.now()-t0)/1000);
+  const send=()=>{try{w.postMessage(msg,origin)}catch(x){}};
+  const on=e=>{if(e.source!==w||e.origin!==origin)return;
+    if(e.data?.type==='civilkit-ready'){ready=true;send()}          // the app has started: send again now
+    if(e.data?.type==='civilkit-ack'){acked=true;stat.textContent='Sent. Press Open in the notice in the CivilKit tab to load it.';stop()}};
+  const stop=()=>{clearInterval(iv);removeEventListener('message',on);handoff=null};
+  addEventListener('message',on);
+  const iv=setInterval(()=>{
+    if(w.closed){stat.textContent='The CivilKit tab was closed before it answered.';stop();return}
+    if(secs()>=90){stat.textContent='CivilKit did not answer in 90 s. Reload the CivilKit tab once (or close every CivilKit tab and try again), then press the button again.';stop();return}
+    stat.textContent=(ready?'CivilKit is running, sending… ':'Waiting for CivilKit to start… ')+secs()+' s (the first start downloads about 20 MB)';
+    send()},500);
+  handoff={stop};send();};
 $('run').onclick=run;runFn=run;
 // list
 const idx=await (await fetch('programs/index.json')).json();let selEl=null;
