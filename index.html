@@ -1,0 +1,124 @@
+<!doctype html><meta charset="utf-8"><title>Sand3D to Sculta: live preview</title>
+<style>
+*{box-sizing:border-box}body{margin:0;overflow:hidden;font:13px system-ui;background:#1b1d21;color:#ddd;display:grid;grid-template-columns:260px minmax(0,1fr) minmax(0,1fr);grid-template-rows:minmax(0,1fr) 26px;height:100vh}
+#list{min-height:0;overflow:auto;border-right:1px solid #333}#list input{width:100%;padding:8px;background:#222;color:#ddd;border:0;border-bottom:1px solid #333;position:sticky;top:0}
+#list div{padding:3px 8px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#list div:hover{background:#2a2d33}#list div.sel{background:#2d4a73}#list .g{color:#888;font-size:11px;padding-top:8px;cursor:default}
+#ed{min-height:0;display:flex;flex-direction:column;border-right:1px solid #333;min-width:0}#bar{padding:6px;display:flex;gap:8px;align-items:center;border-bottom:1px solid #333}
+#ck{background:#d9822b;font-weight:600}#work{position:absolute;left:12px;bottom:12px;z-index:2;display:flex;gap:10px;align-items:center;background:#000a;padding:8px 12px;border-radius:6px;color:#fff}#work .spin{width:18px;height:18px;border-width:2px}#vbtn{position:absolute;top:10px;right:10px;z-index:2;display:flex;gap:8px}.alt{background:#3a3f48}.tabs{display:flex;gap:2px}.tabs b{padding:4px 12px;cursor:pointer;background:#22252a;color:#889;border-radius:3px 3px 0 0;font-weight:500}.tabs b.on{background:#14161a;color:#fff}#scu{flex:1;min-height:0;overflow:hidden}#scu .cm-editor{height:100%;font-size:12px}button{background:#2d4a73;color:#fff;border:0;padding:5px 12px;border-radius:3px;cursor:pointer}#src{flex:1;min-height:0;overflow:hidden}#src .cm-editor{height:100%;font-size:12px}#src .cm-scroller{font-family:ui-monospace,monospace}textarea{flex:1;background:#14161a;color:#cfd6e4;border:0;padding:8px;font:12px/1.4 ui-monospace,monospace;resize:none;tab-size:4;white-space:pre}
+#err{color:#f88;white-space:pre-wrap;font:11px ui-monospace,monospace;max-height:25%;overflow:auto;padding:0 8px}
+#view{position:relative;min-width:0;overflow:hidden}#view canvas{display:block}#stat{grid-column:1/4;padding:4px 10px;background:#111;color:#9ab;font:12px ui-monospace,monospace}
+#boot{position:fixed;inset:0;z-index:9;background:#1b1d21;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;transition:opacity .3s}#boot.done{opacity:0;pointer-events:none}#bt{font-size:16px}#bs{color:#789}.spin{width:34px;height:34px;border:3px solid #333;border-top-color:#d9822b;border-radius:50%;animation:s 0.9s linear infinite}@keyframes s{to{transform:rotate(360deg)}}
+</style>
+<div id="boot"><div class="spin"></div><div id="bt">Loading the editor, Python and the CAD engine…</div><div id="bs">About 10 MB on your first visit, then it is cached and opens instantly.</div></div>
+<div id="list"><input id="q" placeholder="filter…"><div id="items"></div></div>
+<div id="ed"><div id="bar"><button id="run">Run (Ctrl+Enter)</button><span class="tabs"><b id="tp" class="on">Python</b><b id="ts">Sculta</b></span><span id="name"></span><span id="load" style="margin-left:auto;color:#789"></span></div><div id="src"></div><div id="scu" style="display:none"></div><div id="err"></div></div>
+<div id="view"><div id="work" style="display:none"><div class="spin"></div><span id="wt"></span></div><div id="vbtn"><button id="ck" title="Opens this script in CivilKit CAD as a full, editable B-rep with feature history">Edit in CAD with CivilKit CAD</button><button id="dl" class="alt">Download GLB</button></div></div><div id="stat">loading Pyodide…</div>
+<script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.160.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.160.0/examples/jsm/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
+import {exportMesh} from 'https://unpkg.com/sculta-3d@0.4.7/lib/edge.mjs';
+import {EditorView,basicSetup} from 'https://esm.sh/codemirror@6.0.1';
+import {keymap} from 'https://esm.sh/@codemirror/view@6';
+import {python} from 'https://esm.sh/@codemirror/lang-python@6';
+import {oneDark} from 'https://esm.sh/@codemirror/theme-one-dark@6';
+import {StreamLanguage} from 'https://esm.sh/@codemirror/language@6';
+const $=id=>document.getElementById(id), stat=$('stat');
+let runFn=()=>{};
+const ed=new EditorView({parent:$('src'),doc:'',extensions:[basicSetup,python(),oneDark,keymap.of([{key:'Mod-Enter',run:()=>{runFn();return true}}]),EditorView.theme({'&':{backgroundColor:'#14161a'}})]});
+const OPS=new Set(['add','cut','intersect','mirror','array','radial','shell','bevel','move','rot','scale','mat','color','on','align','pattern_linear','pattern_radial']);
+const sculta=StreamLanguage.define({token(s){
+  if(s.eatSpace())return null; if(s.match(/#.*/))return 'comment';
+  if(s.match(/"[^"]*"|'[^']*'/))return 'string'; if(s.match(/-?\d+(\.\d+)?(e-?\d+)?/))return 'number';
+  if(s.match(/[|=]/))return 'operator';
+  if(s.match(/[A-Za-z_]\w*/)){const w=s.current();if(s.peek()==='(')return OPS.has(w)?'keyword':'typeName';if(s.peek()==='=' )return 'variableName';return w==='true'||w==='false'?'atom':'variableName'}
+  s.next();return null}});
+const sc=new EditorView({parent:$('scu'),doc:'',extensions:[basicSetup,sculta,oneDark,keymap.of([{key:'Mod-Enter',run:()=>{runFn();return true}}]),EditorView.theme({'&':{backgroundColor:'#14161a'}})]});
+const setSc=v=>sc.dispatch({changes:{from:0,to:sc.state.doc.length,insert:v}});
+const tab=w=>{$('tp').classList.toggle('on',w==='p');$('ts').classList.toggle('on',w==='s');$('src').style.display=w==='p'?'':'none';$('scu').style.display=w==='s'?'':'none'};
+$('tp').onclick=()=>tab('p');$('ts').onclick=()=>tab('s');
+let lastGlb=null;
+const srcEl={get value(){return ed.state.doc.toString()},set value(v){ed.dispatch({changes:{from:0,to:ed.state.doc.length,insert:v}})}};
+const t0=performance.now(); let wasm; const step=(a,b)=>{$('bt').textContent=a;if(b!==undefined)$('bs').textContent=b};step('Starting Python…','Step 1 of 3');
+// three view
+const view=$('view'), r=new THREE.WebGLRenderer({antialias:true});r.setPixelRatio(devicePixelRatio);view.appendChild(r.domElement);
+const scene=new THREE.Scene();scene.background=new THREE.Color(0x24272c);
+const cam=new THREE.PerspectiveCamera(40,1,1,1e6);const ctl=new OrbitControls(cam,r.domElement);
+scene.environment=new THREE.PMREMGenerator(r).fromScene(new RoomEnvironment(),0.04).texture;
+scene.add(new THREE.DirectionalLight(0xffffff,1.2));const loader=new GLTFLoader();let cur=null;
+function fit(){const w=view.clientWidth,h=view.clientHeight;r.setSize(w,h);cam.aspect=w/h;cam.updateProjectionMatrix()}
+addEventListener('resize',fit);new ResizeObserver(fit).observe(view);fit();(function a(){requestAnimationFrame(a);ctl.update();r.render(scene,cam)})();
+function show(glb){return new Promise((ok,no)=>loader.parse(glb.buffer.slice(glb.byteOffset,glb.byteOffset+glb.byteLength),'',g=>{
+  if(cur)scene.remove(cur);cur=g.scene;scene.add(cur);
+  const b=new THREE.Box3().setFromObject(cur),c=b.getCenter(new THREE.Vector3()),s=b.getSize(new THREE.Vector3()).length()||1;
+  cam.near=s/1000;cam.far=s*100;cam.updateProjectionMatrix();cam.position.copy(c).add(new THREE.Vector3(s*.65,s*.55,s*.8).multiplyScalar(1.6));ctl.target.copy(c);ctl.update();ok()},no))}
+// Python runs in a worker (worker.js): a big program never freezes the page
+const worker=new Worker('worker.js');let jid=0,busy=false;const pending=new Map(),queue=[];let readyRes;const ready=new Promise(r=>readyRes=r);
+function pump(){if(busy||!queue.length)return;const j=queue.shift();busy=true;worker.postMessage({id:j.id,src:j.src})}
+worker.onmessage=e=>{const d=e.data;if(d.ready){readyRes();return}const p=pending.get(d.id);pending.delete(d.id);busy=false;d.error?p.rej(new Error(d.error)):p.res(d.script);pump()};
+const build=(src,prio=true)=>new Promise((res,rej)=>{const j={id:++jid,src};pending.set(j.id,{res,rej});prio?queue.unshift(j):queue.push(j);pump()});
+await ready;
+step('Loading the CAD engine…','Step 2 of 3');
+wasm=await WebAssembly.compile(await (await fetch('https://unpkg.com/sculta-3d@0.4.7/wasm/sculta.wasm')).arrayBuffer());
+step('Building the first model…','Step 3 of 3');$('load').textContent=`first load ${(( performance.now()-t0)/1000).toFixed(1)} s`;stat.textContent='ready';
+// run
+const cache=new Map();
+async function compute(src,prio=true){
+  if(cache.has(src))return {...cache.get(src),cached:true};
+  let a=performance.now(),script;
+  script=await build(src,prio);const t1=performance.now()-a;a=performance.now();let glb,approx='';
+  try{glb=await exportMesh(script,'glb',{wasm,scene:true,unit:'mm',strict:true})}
+  catch(x){glb=await exportMesh(script,'glb',{wasm,scene:true,unit:'mm',strict:false});approx=' (approximate booleans)'}
+  const r={glb,script,t1,t2:performance.now()-a,approx};cache.set(src,r);return r;
+}
+let seq=0,wTimer=0,wInt=0;
+function startWork(label){const t0=performance.now();clearTimeout(wTimer);clearInterval(wInt);wTimer=setTimeout(()=>{$('work').style.display='flex';const tick=()=>{$('wt').textContent=`${label} ${((performance.now()-t0)/1000).toFixed(1)} s`};tick();wInt=setInterval(tick,100)},150)}
+function stopWork(){clearTimeout(wTimer);clearInterval(wInt);$('work').style.display='none'}
+const onSculta=()=>$('ts').classList.contains('on');
+async function computeSculta(script){
+  let glb,approx='';const a=performance.now();
+  try{glb=await exportMesh(script,'glb',{wasm,scene:true,unit:'mm',strict:true})}
+  catch(x){glb=await exportMesh(script,'glb',{wasm,scene:true,unit:'mm',strict:false});approx=' (approximate booleans)'}
+  return {glb,script,t1:0,t2:performance.now()-a,approx};
+}
+async function run(){
+  if(onSculta()){const my=++seq,e=$('err');e.textContent='';const a=performance.now();
+    try{const r=await computeSculta(sc.state.doc.toString());if(my!==seq)return;await show(r.glb);lastGlb=r.glb;stat.textContent=`Sculta text → mesh ${r.t2.toFixed(0)} ms (Python not re-run)${r.approx}`}
+    catch(x){e.textContent=String(x.message||x).slice(0,600);stat.textContent='Sculta rejected the script'}
+    return}
+  const my=++seq,src=srcEl.value,e=$('err');e.textContent='';
+  const a=performance.now();let r;
+  startWork('Building…');
+  try{r=await compute(src)}catch(x){stopWork();e.textContent=String(x.message||x).split('\n').slice(-6).join('\n');stat.textContent='failed';$('boot').classList.add('done');return}
+  stopWork();
+  if(my!==seq)return;const d=performance.now();await show(r.glb);lastGlb=r.glb;setSc(r.script);$('boot').classList.add('done');
+  stat.textContent=r.cached?`from cache (built earlier: ${r.t1.toFixed(0)} + ${r.t2.toFixed(0)} ms) · shown in ${(performance.now()-a).toFixed(0)} ms${r.approx}`:`python→sculta ${r.t1.toFixed(0)} ms · sculta→mesh ${r.t2.toFixed(0)} ms · draw ${(performance.now()-d).toFixed(0)} ms · total ${(performance.now()-a).toFixed(0)} ms${r.approx}`;
+  prefetch(my);
+}
+async function prefetch(my){
+  const l=[...$('items').querySelectorAll('div:not(.g)')],i=l.indexOf(selEl);
+  for(const k of [1,2,-1]){ if(my!==seq)return; const el=l[i+k]; if(!el)continue;
+    await new Promise(r=>setTimeout(r,30)); if(my!==seq)return;
+    try{await compute(await (await fetch('programs/'+el.dataset.f)).text(),false)}catch(x){} }
+}
+$('ck').onclick=()=>{const app=new URLSearchParams(location.search).get('app')||'https://civilkit.io/cad/';const origin=new URL(app).origin;
+  const w=window.open(app,'civilkit');if(!w){stat.textContent='the browser blocked the new tab: allow pop-ups for this page';return}
+  const msg={type:'civilkit-open-py',name:$('name').textContent,source:srcEl.value};let acked=false,n=0;
+  const on=e=>{if(e.source!==w||e.origin!==origin)return;if(e.data?.type==='civilkit-ack'){acked=true;stat.textContent='sent to CivilKit: confirm in the CivilKit tab to open it'}if(e.data?.type==='civilkit-ready')send()};
+  const send=()=>{try{w.postMessage(msg,origin)}catch(x){}};addEventListener('message',on);
+  const iv=setInterval(()=>{if(acked||++n>40){clearInterval(iv);removeEventListener('message',on);if(!acked)stat.textContent='CivilKit did not answer: is it running at '+origin+'?'}else send()},500);};
+$('run').onclick=run;runFn=run;
+// list
+const idx=await (await fetch('programs/index.json')).json();let selEl=null;
+function draw(f){const items=$('items');items.innerHTML='';let g='';idx.filter(p=>p.n.toLowerCase().includes(f)).forEach(p=>{
+  if(p.g!==g){g=p.g;const h=document.createElement('div');h.className='g';h.textContent=g;items.appendChild(h)}
+  const d=document.createElement('div');d.textContent=p.n;d.onclick=()=>open(p,d);d.dataset.f=p.f;items.appendChild(d)})}
+async function open(p,el){if(selEl)selEl.classList.remove('sel');selEl=el;el.classList.add('sel');location.hash=p.f;
+  $('name').textContent=p.f;srcEl.value=await (await fetch('programs/'+p.f)).text();run()}
+$('q').oninput=e=>draw(e.target.value.toLowerCase());draw('');
+addEventListener('keydown',e=>{if(document.activeElement.closest('.cm-editor')||document.activeElement.tagName==='INPUT')return;
+  if(e.key==='ArrowDown'||e.key==='ArrowUp'){const l=[...$('items').querySelectorAll('div:not(.g)')],i=l.indexOf(selEl)+(e.key==='ArrowDown'?1:-1);if(l[i]){l[i].click();l[i].scrollIntoView({block:'nearest'});e.preventDefault()}}});
+const h=location.hash.slice(1);const first=h?[...$('items').children].find(d=>d.dataset.f===h):$('items').children[1];first?.click();
+</script>
